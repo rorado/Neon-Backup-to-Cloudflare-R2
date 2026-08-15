@@ -1,0 +1,57 @@
+name: Neon Backup to Cloudflare R2
+
+on:
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Create backup filename
+        run: |
+          echo "BACKUP_FILE=backup-$(date -u +'%Y-%m-%d-%H-%M-%S').dump" >> "$GITHUB_ENV"
+
+      - name: Create Neon backup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          pg_dump "$DATABASE_URL" \
+            --format=custom \
+            --no-owner \
+            --no-privileges \
+            --file="$BACKUP_FILE"
+
+      - name: Verify backup file
+        run: |
+          ls -lh "$BACKUP_FILE"
+          test -s "$BACKUP_FILE"
+
+      - name: Upload backup to Cloudflare R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          aws s3 cp "$BACKUP_FILE" \
+            "s3://$R2_BUCKET/backups/$BACKUP_FILE" \
+            --endpoint-url "$R2_ENDPOINT"
+
+      - name: Verify backup in R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          aws s3 ls \
+            "s3://$R2_BUCKET/backups/" \
+            --endpoint-url "$R2_ENDPOINT"
